@@ -5622,7 +5622,7 @@
     var tsGate = document.getElementById("titleScreen");
     if (tsGate && !tsGate.classList.contains("hide")) { bar.style.display = "none"; tutSpotHide(); return; }  // v2.144：タイトル表示中はバーも出さない（前回の続きがタイトルに被っていた）
     if (tutV3()) {  // v2.179：TESTでは新チュートリアル（3ステップ）の表示にする
-      if (tut.done || tut.step < 1 || tut.step > 6) { bar.style.display = "none"; tutSpotHide(); applyCleanUi(); return; }
+      if (tut.done || tut.step < 1 || tut.step > 6) { bar.style.display = "none"; tutSpotHide(); tutTabLockSync(); applyCleanUi(); return; }  // v2.214：完了・スキップ時はタブのロック表示も外す
       bar.style.display = "";
       var t3 = tutCurText();  // v2.214：ステップ3・5はUI状態に応じたマイクロステップ文面、ステップ4のデモ中はデモ用文面（tutCurText に集約）
       if (tut.step === 1 || tut.step === 2) t3 += "（部位破壊 " + Math.min(tutPartsBroken, 2) + "/2）";  // v2.214：部位破壊の進捗をバーに出す
