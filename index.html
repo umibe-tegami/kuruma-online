@@ -4078,6 +4078,8 @@
      stagePts は 15→10（1チャンク=1段階）で、毎セッション必ず3段階（ボーナスは4段階）どこかが上がる。
      段階が速く増える分、1段階の効果は縮小（破壊力+2%／経験値+1%／熟練度+2%／チャージ・連打+1%。下限・段は不変）。
      あわせてメニューの「バランス」を削除し全5種にした。
+     v2.203（案B・ユーザーが確率表を見て決定）：最初の1チャンク（10pt）はメニューの傾向項目へ確定で入れ、残りのチャンクは従来どおり重み×2のランダム配分。
+     傾向項目が卒業（配分上限）済みの場合は、確定分も通常のランダム配分へ回す。通常／ボーナス／券／チュートリアル無料体験の全セッション共通。
      セッション量・必要pt・メニューの重み・節目はすべてこの TRAIN_CFG 1か所に集約する */
   var TRAIN_CFG = {
     sessionPts: 30,                               // 1セッションで配分されるpt（v2.201：10→30。chunkPts ずつのチャンクで配分）
@@ -4405,7 +4407,7 @@
     document.getElementById("trainCharRow").innerHTML = chips;
     var cbtns = document.querySelectorAll("#trainCharRow [data-tchar]");
     for (var i = 0; i < cbtns.length; i++) cbtns[i].addEventListener("click", function(e){ e.stopPropagation(); selChar = this.getAttribute("data-tchar"); audio(); renderTrainPage(); });
-    document.getElementById("trainIntro").innerHTML = "キャラとメニューを選んで特訓すると、" + TRAIN_CFG.sessionPts + "ptが10ptずつ5項目にランダム配分されます（メニューで配分の傾向を選べます）。" + TRAIN_CFG.stagePts + "ptごとに1段階アップ。本日の特訓ボーナスキャラは <b>" + CHARS[trainBonusChar()].name + "</b>（ボーナスキャラは" + TRAIN_CFG.sessionBonusPts + "ポイント）。";
+    document.getElementById("trainIntro").innerHTML = "キャラとメニューを選んで特訓すると、" + TRAIN_CFG.sessionPts + "ptのうち最初の10ptは選んだメニューの傾向項目に確定で入り、残りが10ptずつ5項目にランダム配分されます。" + TRAIN_CFG.stagePts + "ptごとに1段階アップ。本日の特訓ボーナスキャラは <b>" + CHARS[trainBonusChar()].name + "</b>（ボーナスキャラは" + TRAIN_CFG.sessionBonusPts + "ポイント）。";
     renderTrainBox();
   }
   function renderTrainBox(){
@@ -4432,7 +4434,7 @@
     var canDaily = trainSessionAvailable();
     var tutFree = tutV3() && !tut.done && tut.step === 5 && !tutSuppressed();  // v2.200：チュートリアル特訓紹介ステップでのみ無料体験ボタンを出す（v2.203：6ステップ化で繰り下げ）
     box.innerHTML = '<div class="growSec">特訓 ― ' + CHARS[selChar].name + '</div>'
-      + '<div class="dNote">特訓すると <b>' + sessPts + 'pt</b> が10ptずつ5項目にランダム配分されます' + (isBonus ? '（本日の特訓ボーナスキャラなので ' + TRAIN_CFG.sessionBonusPts + 'pt に増量中）' : '（本日の特訓ボーナスキャラは ' + CHARS[bonusKey].name + '）') + '</div>'
+      + '<div class="dNote">特訓すると <b>' + sessPts + 'pt</b> のうち最初の10ptはメニューの傾向項目に確定で入り、残りが10ptずつ5項目にランダム配分されます' + (isBonus ? '（本日の特訓ボーナスキャラなので ' + TRAIN_CFG.sessionBonusPts + 'pt に増量中）' : '（本日の特訓ボーナスキャラは ' + CHARS[bonusKey].name + '）') + '</div>'
       + '<div class="dNote">本日の特訓：<b>' + (canDaily ? "まだできます" : "済み") + '</b>／特別特訓券：<b>' + (growth.ticket || 0) + '</b>枚（使うと追加で1回特訓できます）</div>'
       + menuHtml
       + '<div class="trainMenuRow"><button class="tmBtn main' + (canDaily ? "" : " off") + '" data-tsess="0">特訓する（1日1回）</button></div>'
@@ -4475,7 +4477,7 @@
       setTimeout(go, 350);
     } else show();
   }
-  /* 特訓セッションの実行：対象キャラ（選択中キャラ）の5項目へ、メニューの重みでランダム配分する（v2.201：chunkPts ずつのチャンク配分）。
+  /* 特訓セッションの実行：対象キャラ（選択中キャラ）の5項目へ配分する（v2.201：chunkPts ずつのチャンク配分／v2.203：案B＝最初の1チャンクは傾向項目へ確定、残りはメニューの重みでランダム配分）。
      完成した速度系（下限到達）は配分対象から外す。通常セッションは1日1回（JST日付で判定）、券セッションは特別特訓券を1枚消費する。チュートリアルの無料体験も同じ仕組み */
   function growthTrainSession(kind){
     if (!TEST_MODE || !ownedChars[selChar]) return;
@@ -4487,9 +4489,15 @@
     var total = (key === trainBonusChar()) ? TRAIN_CFG.sessionBonusPts : TRAIN_CFG.sessionPts;
     var st = trainStages(key);
     var ids = ["dmg", "chg", "spd", "xp", "mst"];
-    var before = {}, gained = {};
-    ids.forEach(function(it){ before[it] = trainStage(key, it); gained[it] = 0; });
+    var before = {}, gained = {}, fixedGained = {};
+    ids.forEach(function(it){ before[it] = trainStage(key, it); gained[it] = 0; fixedGained[it] = 0; });
+    // v2.203（案B）：最初の1チャンクはメニューの傾向項目へ確定で入れる。傾向項目が卒業（配分上限）済みなら、確定分も通常のランダム配分へ回す
+    var biasCap = trainCapOf(menu.bias);
+    var fixedIt = (biasCap > 0 && Math.floor((st[menu.bias] || 0) / TRAIN_CFG.stagePts) >= biasCap) ? null : menu.bias;
+    var chunkNo = 0;
     for (var n = 0; n < total; n += TRAIN_CFG.chunkPts) {
+      chunkNo++;
+      if (chunkNo === 1 && fixedIt) { st[fixedIt] += TRAIN_CFG.chunkPts; gained[fixedIt] += TRAIN_CFG.chunkPts; fixedGained[fixedIt] += TRAIN_CFG.chunkPts; continue; }
       var ws = [], tw = 0;
       ids.forEach(function(it){
         var cap = trainCapOf(it);
@@ -4505,7 +4513,7 @@
     var nameOf = {}; TRAIN_ITEMS.forEach(function(it){ nameOf[it.id] = it.name; });
     var parts = [], ups = [];
     ids.forEach(function(it){
-      if (gained[it] > 0) parts.push(nameOf[it] + "+" + gained[it] + "pt");
+      if (gained[it] > 0) parts.push(nameOf[it] + "+" + gained[it] + "pt" + (fixedGained[it] > 0 ? "（確定+" + fixedGained[it] + "）" : ""));  // v2.203（案B）：確定で入った分を結果表示で区別する
       var af = trainStage(key, it);
       if (af > before[it]) ups.push(nameOf[it] + "が" + af + "段階にアップ！");
     });
