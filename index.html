@@ -4263,6 +4263,8 @@
   }
   function renderGuide(){
     var bar = document.getElementById("tutBar"); if (!bar || !guideActive()) return;
+    var tsG = document.getElementById("titleScreen");
+    if (tsG && !tsG.classList.contains("hide")) { bar.style.display = "none"; tutSpotHide(); return; }  // タイトル表示中はガイドも出さない（renderTut と同じ扱い）
     bar.style.display = "";
     document.getElementById("tutText").textContent = guideLabel() + " " + guide.step + "/" + guideTotal() + "：" + guideText();
     var dg = "";
