@@ -652,6 +652,12 @@
   /* v2.201：「特訓する」ボタンはページ内で一番目立たせる（実機FB） */
   .tmBtn.main { flex:1 1 100%; font-size:18px; font-weight:bold; letter-spacing:2px; padding:15px 8px; background:linear-gradient(#ffb02e,#d97c06); color:#fff; border:3px solid #ffd94d; border-radius:10px; box-shadow:0 3px 10px rgba(255,160,40,.45); }
   .tmBtn.main.off { background:#23234d; color:#bdbde8; border-color:#55558a; box-shadow:none; }
+  /* v2.201：特訓カットイン（TEST限定）。全画面に筆字で「特訓」をドンと出す */
+  #trainCutin { position:absolute; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 45%, rgba(43,29,16,.90) 0%, rgba(10,6,3,.97) 72%); overflow:hidden; cursor:pointer; }
+  #trainCutin.show { display:flex; }
+  #trainCutinTxt { font-family:"Yuji Syuku", serif; font-size:150px; font-size:min(32vw,190px); letter-spacing:12px; color:#fff3d6; text-shadow:4px 4px 0 #3d2a16, 0 0 36px rgba(255,170,60,.55); white-space:nowrap; }
+  #trainCutin.show #trainCutinTxt { animation:trainCutinIn 1.05s cubic-bezier(.16,1.2,.3,1) both; }
+  @keyframes trainCutinIn { 0% { transform:scale(2.7); opacity:0; } 16% { transform:scale(.94); opacity:1; } 25% { transform:scale(1.03); } 33% { transform:scale(1); } 78% { transform:scale(1.01); opacity:1; } 100% { transform:scale(1.05); opacity:0; } }
   .tgauge { display:block; height:6px; background:#23234d; border:1px solid #55558a; border-radius:3px; margin-top:4px; overflow:hidden; }
   .tgauge i { display:block; height:100%; background:linear-gradient(90deg,#ffb02e,#ffd94d); }
   /* ===== 特訓専用ページ＋ステータスUI見直し（v2.198・TEST限定） ===== */
@@ -2078,6 +2084,7 @@
       <div class="noteLine">※ 特訓は1日1回（午前0時でリセット）。特別特訓券で追加の特訓ができます</div>
     </div>
   </div>
+  <div id="trainCutin"><div id="trainCutinTxt">特訓</div></div>
 
   <div id="missionPanel">
     <div id="missionCard">
@@ -4059,21 +4066,25 @@
      stagePts ごとに1段階へ自動で繰り上がる。手動の振り分け・コスト逓増・ポイント収入経路（スタンプ／破壊／素材変換）は廃止。
      1段階の効果は training_balance_sim2.md の較正結果を維持し、必要pt・段の節目・速度系の到達段階は
      セッション形式向けの再較正（design/balance_sim_20261129/training_balance_sim3.md）で確定。
+     v2.201（ユーザーの新設計）：セッション量を30pt（ボーナス40pt）に増やし、chunkPts（10pt）ずつのチャンクでランダム配分。
+     stagePts は 15→10（1チャンク=1段階）で、毎セッション必ず3段階（ボーナスは4段階）どこかが上がる。
+     段階が速く増える分、1段階の効果は縮小（破壊力+2%／経験値+1%／熟練度+2%／チャージ・連打+1%。下限・段は不変）。
+     あわせてメニューの「バランス」を削除し全5種にした。
      セッション量・必要pt・メニューの重み・節目はすべてこの TRAIN_CFG 1か所に集約する */
   var TRAIN_CFG = {
-    sessionPts: 10,                               // 1セッションで配分されるpt
-    sessionBonusPts: 15,                          // 日替わり特訓ボーナスキャラのセッションpt
-    stagePts: 15,                                 // 1段階に必要な蓄積pt（キャラ×項目ごとに蓄積し、達すると自動で繰り上がり。再較正で確定：design/balance_sim_20261129/training_balance_sim3.md）
-    menus: {                                      // 特訓メニュー：bias は配分が寄る項目（null=無偏向）
+    sessionPts: 30,                               // 1セッションで配分されるpt（v2.201：10→30。chunkPts ずつのチャンクで配分）
+    sessionBonusPts: 40,                          // 日替わり特訓ボーナスキャラのセッションpt
+    stagePts: 10,                                 // 1段階に必要な蓄積pt（キャラ×項目ごとに蓄積し、達すると自動で繰り上がり。v2.201：15→10に変更。1チャンク=1段階）
+    chunkPts: 10,                                 // 配分のチャンク（1チャンク=stagePts=1段階分）
+    menus: {                                      // 特訓メニュー：bias は配分が寄る項目（v2.201でバランスを削除し全5種）
       muscle:  { bias:"dmg", name:"筋トレ",     sub:"破壊力が上がりやすい" },
       focus:   { bias:"chg", name:"集中訓練",   sub:"必殺チャージが上がりやすい" },
       swing:   { bias:"spd", name:"反復素振り", sub:"連打速度が上がりやすい" },
       combat:  { bias:"xp",  name:"実戦形式",   sub:"経験値が上がりやすい" },
-      craft:   { bias:"mst", name:"職人修行",   sub:"熟練度が上がりやすい" },
-      balance: { bias:null,  name:"バランス",   sub:"まんべんなく配分" }
+      craft:   { bias:"mst", name:"職人修行",   sub:"熟練度が上がりやすい" }
     },
     menuBias: 2,                                  // 偏向項目の重み倍率（仮置き）
-    eff: { dmg: 0.05, chg: 0.025, spd: 0.025, xp: 0.025, mst: 0.05 },  // 1段階の効果：破壊力+5%／チャージ・連打+2.5%／経験値+2.5%／熟練度+5%
+    eff: { dmg: 0.02, chg: 0.01, spd: 0.01, xp: 0.01, mst: 0.02 },  // 1段階の効果（v2.201で縮小）：破壊力+2%／チャージ・連打+1%／経験値+1%／熟練度+2%
     dan: [20, 50],                                // 段の節目（有限リスト）。到達ごとにその項目の効果×2（倍率上限×4）。継続ルールなし
     chargeFloor: 0.4,                             // 必殺チャージ必要量の下限（元の40%）
     spdFloor: 0.6,                                // 連打間隔の下限（元の60%）
@@ -4357,7 +4368,7 @@
     document.getElementById("trainCharRow").innerHTML = chips;
     var cbtns = document.querySelectorAll("#trainCharRow [data-tchar]");
     for (var i = 0; i < cbtns.length; i++) cbtns[i].addEventListener("click", function(e){ e.stopPropagation(); selChar = this.getAttribute("data-tchar"); audio(); renderTrainPage(); });
-    document.getElementById("trainIntro").innerHTML = "キャラとメニューを選んで特訓すると、ポイントが5項目にランダム配分され、" + TRAIN_CFG.stagePts + "ptごとに1段階へ自動で繰り上がります。本日の特訓ボーナスキャラは <b>" + CHARS[trainBonusChar()].name + "</b>（ボーナスキャラは" + TRAIN_CFG.sessionBonusPts + "ポイント）。";
+    document.getElementById("trainIntro").innerHTML = "キャラとメニューを選んで特訓すると、" + TRAIN_CFG.sessionPts + "ptが10ptずつ5項目にランダム配分されます（メニューで配分の傾向を選べます）。" + TRAIN_CFG.stagePts + "ptごとに1段階アップ。本日の特訓ボーナスキャラは <b>" + CHARS[trainBonusChar()].name + "</b>（ボーナスキャラは" + TRAIN_CFG.sessionBonusPts + "ポイント）。";
     renderTrainBox();
   }
   function renderTrainBox(){
@@ -4384,7 +4395,7 @@
     var canDaily = trainSessionAvailable();
     var tutFree = tutV3() && !tut.done && tut.step === 4 && !tutSuppressed();  // v2.200：チュートリアル特訓紹介ステップでのみ無料体験ボタンを出す
     box.innerHTML = '<div class="growSec">特訓 ― ' + CHARS[selChar].name + '</div>'
-      + '<div class="dNote">特訓すると <b>' + sessPts + 'pt</b> が5項目にランダム配分されます' + (isBonus ? '（本日の特訓ボーナスキャラなので ' + TRAIN_CFG.sessionBonusPts + 'pt に増量中）' : '（本日の特訓ボーナスキャラは ' + CHARS[bonusKey].name + '）') + '</div>'
+      + '<div class="dNote">特訓すると <b>' + sessPts + 'pt</b> が10ptずつ5項目にランダム配分されます' + (isBonus ? '（本日の特訓ボーナスキャラなので ' + TRAIN_CFG.sessionBonusPts + 'pt に増量中）' : '（本日の特訓ボーナスキャラは ' + CHARS[bonusKey].name + '）') + '</div>'
       + '<div class="dNote">本日の特訓：<b>' + (canDaily ? "まだできます" : "済み") + '</b>／特別特訓券：<b>' + (growth.ticket || 0) + '</b>枚（使うと追加で1回特訓できます）</div>'
       + menuHtml
       + '<div class="trainMenuRow"><button class="tmBtn main' + (canDaily ? "" : " off") + '" data-tsess="0">特訓する（1日1回）</button></div>'
@@ -4397,22 +4408,41 @@
     for (var ti = 0; ti < tbtns.length; ti++) tbtns[ti].addEventListener("click", function(e){ e.stopPropagation(); growthTrainSession(parseInt(this.getAttribute("data-tsess"), 10)); });
   }
   document.getElementById("closeTrain").addEventListener("click", function(e){ e.stopPropagation(); audio(); trainPanel.classList.remove("open"); updateTabs(); });
-  var trainMenuSel = "balance";  // 特訓メニューの選択状態（UIのみ・保存しない）
-  /* 特訓セッションの実行：対象キャラ（選択中キャラ）の5項目へ、メニューの重みでランダム配分する。
-     完成した速度系（下限到達）は配分対象から外す。通常セッションは1日1回（JST日付で判定）、券セッションは特別特訓券を1枚消費する */
+  var trainMenuSel = "muscle";  // 特訓メニューの選択状態（UIのみ・保存しない）
+  /* v2.201：特訓カットイン。押下→カットイン（約1秒・タップでスキップ）→結果表示、の順にするための制御。
+     二重起動時（券の連打など）はカットインを省略して即結果へ進む */
+  var trainCutinTimer = 0, trainCutinCb = null, trainCutinWired = false;
+  function sndTrainCutin(){ tone("sine", 165, 42, 0.38, 0.65); noise(0.14, "lowpass", 900, 140, 0.30); }  // 太鼓のドン（既存の合成SEの範囲）
+  function trainCutinFinish(){
+    if (trainCutinTimer) { clearTimeout(trainCutinTimer); trainCutinTimer = 0; }
+    var el = document.getElementById("trainCutin"); if (el) el.classList.remove("show");
+    var cb = trainCutinCb; trainCutinCb = null;
+    if (cb) cb();
+  }
+  function trainCutinPlay(cb){
+    var el = document.getElementById("trainCutin");
+    if (!el || trainCutinCb) { if (cb) cb(); return; }
+    if (!trainCutinWired) { trainCutinWired = true; el.addEventListener("click", function(e){ e.stopPropagation(); trainCutinFinish(); }); }
+    trainCutinCb = cb;
+    el.classList.add("show");
+    sndTrainCutin();
+    trainCutinTimer = setTimeout(trainCutinFinish, 1080);
+  }
+  /* 特訓セッションの実行：対象キャラ（選択中キャラ）の5項目へ、メニューの重みでランダム配分する（v2.201：chunkPts ずつのチャンク配分）。
+     完成した速度系（下限到達）は配分対象から外す。通常セッションは1日1回（JST日付で判定）、券セッションは特別特訓券を1枚消費する。チュートリアルの無料体験も同じ仕組み */
   function growthTrainSession(kind){
     if (!TEST_MODE || !ownedChars[selChar]) return;
     var useTicket = kind === 1, tutFree = kind === 2;  // v2.200：kind=2 はチュートリアルの無料体験（本番の1日1回を消費しない）
     if (useTicket) { if (!(growth.ticket > 0)) return; }
     else if (!tutFree && !trainSessionAvailable()) return;
     var key = selChar;
-    var menu = TRAIN_CFG.menus[trainMenuSel] || TRAIN_CFG.menus.balance;
+    var menu = TRAIN_CFG.menus[trainMenuSel] || TRAIN_CFG.menus.muscle;
     var total = (key === trainBonusChar()) ? TRAIN_CFG.sessionBonusPts : TRAIN_CFG.sessionPts;
     var st = trainStages(key);
     var ids = ["dmg", "chg", "spd", "xp", "mst"];
     var before = {}, gained = {};
     ids.forEach(function(it){ before[it] = trainStage(key, it); gained[it] = 0; });
-    for (var n = 0; n < total; n++) {
+    for (var n = 0; n < total; n += TRAIN_CFG.chunkPts) {
       var ws = [], tw = 0;
       ids.forEach(function(it){
         var cap = trainCapOf(it);
@@ -4422,7 +4452,7 @@
       if (tw <= 0) break;
       var r = Math.random() * tw, pick = ids[ids.length - 1];
       for (var i = 0; i < ids.length; i++) { r -= ws[i]; if (r < 0) { pick = ids[i]; break; } }
-      st[pick]++; gained[pick]++;
+      st[pick] += TRAIN_CFG.chunkPts; gained[pick] += TRAIN_CFG.chunkPts;
     }
     if (useTicket) growth.ticket--; else if (!tutFree) growth.trainSessDate = localToday();
     var nameOf = {}; TRAIN_ITEMS.forEach(function(it){ nameOf[it.id] = it.name; });
@@ -4432,12 +4462,14 @@
       var af = trainStage(key, it);
       if (af > before[it]) ups.push(nameOf[it] + "が" + af + "段階にアップ！");
     });
-    audio(); sndJingle();
-    showBanner((tutFree ? "チュートリアル特訓！" : (useTicket ? "特別特訓！" : "特訓完了！")) + "（" + CHARS[key].name + "・" + menu.name + "）", parts.join("／") + (ups.length ? "　" + ups.join(" ") : ""), 2600);
     saveGame(); updateTrainLine();
     if (trainPanel.classList.contains("open")) renderTrainPage();  // v2.198：特訓ページ側を再描画
     if (statusPanel.classList.contains("open")) renderShop();
-    if (tutFree) tutAdvance(4);  // v2.200：チュートリアルの特訓紹介ステップを進める
+    trainCutinPlay(function(){  // v2.201：カットインが終わってから結果を表示する
+      audio(); sndJingle();
+      showBanner((tutFree ? "チュートリアル特訓！" : (useTicket ? "特別特訓！" : "特訓完了！")) + "（" + CHARS[key].name + "・" + menu.name + "）", parts.join("／") + (ups.length ? "　" + ups.join(" ") : ""), 2600);
+      if (tutFree) tutAdvance(4);  // v2.200：チュートリアルの特訓紹介ステップを進める
+    });
   }
   /* ----- 素材の確認・特別特訓券（アイテム画面） ----- */
   function growthItemHTML(){
